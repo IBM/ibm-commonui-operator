@@ -9,7 +9,7 @@ require (
 	github.com/onsi/gomega v1.17.0
 	go.uber.org/zap v1.19.1
 	k8s.io/apimachinery v0.23.17
-	k8s.io/client-go v0.23.5
+	k8s.io/client-go v0.23.17
 	sigs.k8s.io/controller-runtime v0.11.1
 )
 
@@ -58,7 +58,7 @@ require (
 	golang.org/x/sys v0.49.0 // indirect
 	golang.org/x/term v0.47.0 // indirect
 	golang.org/x/text v0.43.0 // indirect
-	golang.org/x/time v0.0.0-20210723032227-1f47c861a9ac // indirect
+	golang.org/x/time v0.0.0-20220210224613-90d013bbcef8 // indirect
 	gomodules.xyz/jsonpatch/v2 v2.2.0 // indirect
 	google.golang.org/protobuf v1.33.0 // indirect
 	gopkg.in/check.v1 v1.0.0-20201130134442-10cb98267c6c // indirect
@@ -66,7 +66,7 @@ require (
 	gopkg.in/tomb.v1 v1.0.0-20141024135613-dd632973f1e7 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
-	k8s.io/component-base v0.23.5 // indirect
+	k8s.io/component-base v0.23.17 // indirect
 	k8s.io/klog v1.0.0 // indirect
 	k8s.io/klog/v2 v2.30.0 // indirect
 	k8s.io/kube-openapi v0.0.0-20211115234752-e816edb12b65 // indirect
@@ -79,6 +79,6 @@ require (
 require (
 	// github.com/jetstack/cert-manager v0.10.1
 	github.com/openshift/api v3.9.0+incompatible
-	k8s.io/api v0.23.5
-	k8s.io/apiextensions-apiserver v0.23.5 // indirect
+	k8s.io/api v0.23.17
+	k8s.io/apiextensions-apiserver v0.23.17 // indirect
 )
