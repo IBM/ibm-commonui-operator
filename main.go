@@ -35,14 +35,17 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	runtimescheme "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
@@ -52,7 +55,6 @@ import (
 	cmmeta "github.com/ibm/ibm-cert-manager-operator/apis/meta.cert-manager/v1"
 	routesv1 "github.com/openshift/api/route/v1"
 
-	"github.com/IBM/controller-filtered-cache/filteredcache"
 	operatorsv1alpha1 "github.com/IBM/ibm-commonui-operator/api/v1alpha1"
 	im "github.com/IBM/ibm-commonui-operator/apis/operator/v1alpha1"
 	commonwebuicontrollers "github.com/IBM/ibm-commonui-operator/controllers/commonwebui"
@@ -100,33 +102,31 @@ func init() {
 	//+kubebuilder:scaffold:scheme
 }
 
+// getFilteredCache builds a cache that watches the given namespaces and restricts what is cached for
+// Deployments, Services and Secrets. Objects outside those filters are not in the cache; reads of
+// them go through fallbackClient.
 func getFilteredCache(namespaces []string) cache.NewCacheFunc {
 	commonLabels := map[string]string{
 		"app.kubernetes.io/instance":   "ibm-commonui-operator",
 		"app.kubernetes.io/managed-by": "ibm-commonui-operator",
 	}
 
-	commonSelector := labels.SelectorFromSet(commonLabels).String()
+	commonSelector := labels.SelectorFromSet(commonLabels)
 
-	//We are kind of stuck here - there isn't an enhanced multinamespace cache, but we need
-	//to watch multiple configmaps with different selectors (see below comments).  So for now
-	//we will not limit the cache of configmaps
-	//corev1.SchemeGroupVersion.WithKind("ConfigMap"): {
-	//	LabelSelector: commonSelector,
-	//},
-	gvkLabelsMap := map[schema.GroupVersionKind]filteredcache.Selector{
-		appsv1.SchemeGroupVersion.WithKind("Deployment"): {
-			LabelSelector: commonSelector,
-		},
-		corev1.SchemeGroupVersion.WithKind("Service"): {
-			LabelSelector: commonSelector,
-		},
-		corev1.SchemeGroupVersion.WithKind("Secret"): {
-			FieldSelector: "metadata.name==" + res.UICertSecretName,
-		},
+	//We are kind of stuck here - we need to watch multiple configmaps with different selectors
+	//(see below comments).  So for now we will not limit the cache of configmaps
+	//&corev1.ConfigMap{}: {Label: commonSelector},
+	selectorsByObject := cache.SelectorsByObject{
+		&appsv1.Deployment{}: {Label: commonSelector},
+		&corev1.Service{}:    {Label: commonSelector},
+		&corev1.Secret{}:     {Field: fields.OneTermEqualSelector("metadata.name", res.UICertSecretName)},
 	}
 
-	return filteredcache.MultiNamespacedFilteredCacheBuilder(gvkLabelsMap, namespaces)
+	multiNamespaced := cache.MultiNamespacedCacheBuilder(namespaces)
+	return func(config *rest.Config, opts cache.Options) (cache.Cache, error) {
+		opts.SelectorsByObject = selectorsByObject
+		return multiNamespaced(config, opts)
+	}
 }
 
 func main() {
@@ -158,7 +158,8 @@ func main() {
 	}
 
 	var ctrlOpt ctrl.Options
-	if strings.Contains(watchNamespace, ",") {
+	filteredCacheEnabled := strings.Contains(watchNamespace, ",")
+	if filteredCacheEnabled {
 		// Create MultiNamespacedCache with watched namespaces if the watch namespace string contains comma
 		newCache := getFilteredCache(strings.Split(watchNamespace, ","))
 
@@ -234,8 +235,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	// When the cache is filtered, a cache miss on a filtered type does not mean the object is absent,
+	// so reads fall back to the API server (see fallbackClient).
+	var reconcilerClient client.Client = mgr.GetClient()
+	if filteredCacheEnabled {
+		reconcilerClient = &fallbackClient{Client: reconcilerClient, reader: mgr.GetAPIReader()}
+	}
+
 	if err = (&commonwebuicontrollers.CommonWebUIReconciler{
-		Client:   mgr.GetClient(),
+		Client:   reconcilerClient,
 		Scheme:   mgr.GetScheme(),
 		IsCncf:   isCncf,
 		Recorder: mgr.GetEventRecorderFor("ibm-commonui-operator"),
