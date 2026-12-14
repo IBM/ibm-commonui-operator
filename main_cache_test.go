@@ -33,6 +33,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	res "github.com/IBM/ibm-commonui-operator/controllers/resources"
 )
@@ -122,9 +123,9 @@ func cacheTestEnv(t *testing.T) (ctx context.Context, mgr ctrl.Manager, direct c
 	mustCreate(ctx, t, direct, newConfigMap(unwatchedNS, configMapKey))
 
 	mgr, err = ctrl.NewManager(cfg, ctrl.Options{
-		Scheme:             scheme,
-		MetricsBindAddress: "0",
-		NewCache:           getFilteredCache([]string{watchedNS1, watchedNS2}),
+		Scheme:  scheme,
+		Metrics: metricsserver.Options{BindAddress: "0"},
+		Cache:   getFilteredCache([]string{watchedNS1, watchedNS2}),
 	})
 	if err != nil {
 		t.Fatal(err)

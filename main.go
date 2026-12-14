@@ -42,7 +42,6 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -50,6 +49,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	certmgr "github.com/ibm/ibm-cert-manager-operator/apis/cert-manager/v1"
 	cmmeta "github.com/ibm/ibm-cert-manager-operator/apis/meta.cert-manager/v1"
@@ -102,10 +102,10 @@ func init() {
 	//+kubebuilder:scaffold:scheme
 }
 
-// getFilteredCache builds a cache that watches the given namespaces and restricts what is cached for
-// Deployments, Services and Secrets. Objects outside those filters are not in the cache; reads of
+// getFilteredCache builds cache options that watch the given namespaces and restrict what is cached
+// for Deployments, Services and Secrets. Objects outside those filters are not in the cache; reads of
 // them go through fallbackClient.
-func getFilteredCache(namespaces []string) cache.NewCacheFunc {
+func getFilteredCache(namespaces []string) cache.Options {
 	commonLabels := map[string]string{
 		"app.kubernetes.io/instance":   "ibm-commonui-operator",
 		"app.kubernetes.io/managed-by": "ibm-commonui-operator",
@@ -116,16 +116,18 @@ func getFilteredCache(namespaces []string) cache.NewCacheFunc {
 	//We are kind of stuck here - we need to watch multiple configmaps with different selectors
 	//(see below comments).  So for now we will not limit the cache of configmaps
 	//&corev1.ConfigMap{}: {Label: commonSelector},
-	selectorsByObject := cache.SelectorsByObject{
-		&appsv1.Deployment{}: {Label: commonSelector},
-		&corev1.Service{}:    {Label: commonSelector},
-		&corev1.Secret{}:     {Field: fields.OneTermEqualSelector("metadata.name", res.UICertSecretName)},
+	defaultNamespaces := make(map[string]cache.Config, len(namespaces))
+	for _, ns := range namespaces {
+		defaultNamespaces[ns] = cache.Config{}
 	}
 
-	multiNamespaced := cache.MultiNamespacedCacheBuilder(namespaces)
-	return func(config *rest.Config, opts cache.Options) (cache.Cache, error) {
-		opts.SelectorsByObject = selectorsByObject
-		return multiNamespaced(config, opts)
+	return cache.Options{
+		DefaultNamespaces: defaultNamespaces,
+		ByObject: map[client.Object]cache.ByObject{
+			&appsv1.Deployment{}: {Label: commonSelector},
+			&corev1.Service{}:    {Label: commonSelector},
+			&corev1.Secret{}:     {Field: fields.OneTermEqualSelector("metadata.name", res.UICertSecretName)},
+		},
 	}
 }
 
@@ -157,32 +159,20 @@ func main() {
 			"the manager will watch and manage resources in all namespaces")
 	}
 
-	var ctrlOpt ctrl.Options
+	ctrlOpt := ctrl.Options{
+		Scheme:                 scheme,
+		Metrics:                metricsserver.Options{BindAddress: metricsAddr},
+		HealthProbeBindAddress: probeAddr,
+		LeaderElection:         enableLeaderElection,
+		LeaderElectionID:       "cf857902.ibm.com",
+	}
 	filteredCacheEnabled := strings.Contains(watchNamespace, ",")
 	if filteredCacheEnabled {
-		// Create MultiNamespacedCache with watched namespaces if the watch namespace string contains comma
-		newCache := getFilteredCache(strings.Split(watchNamespace, ","))
-
-		ctrlOpt = ctrl.Options{
-			Scheme:                 scheme,
-			MetricsBindAddress:     metricsAddr,
-			Port:                   9443,
-			HealthProbeBindAddress: probeAddr,
-			LeaderElection:         enableLeaderElection,
-			LeaderElectionID:       "cf857902.ibm.com",
-			NewCache:               newCache,
-		}
-	} else {
-		// Create manager option for watching all namespaces.
-		ctrlOpt = ctrl.Options{
-			Scheme:                 scheme,
-			MetricsBindAddress:     metricsAddr,
-			Port:                   9443,
-			HealthProbeBindAddress: probeAddr,
-			LeaderElection:         enableLeaderElection,
-			LeaderElectionID:       "cf857902.ibm.com",
-			Namespace:              watchNamespace, // namespaced-scope when the value is not empty
-		}
+		// Watch the listed namespaces with a filtered cache if the watch namespace string contains comma
+		ctrlOpt.Cache = getFilteredCache(strings.Split(watchNamespace, ","))
+	} else if watchNamespace != "" {
+		// Namespaced-scope when the value is not empty
+		ctrlOpt.Cache = cache.Options{DefaultNamespaces: map[string]cache.Config{watchNamespace: {}}}
 	}
 
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrlOpt)

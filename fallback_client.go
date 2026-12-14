@@ -39,10 +39,10 @@ type fallbackClient struct {
 
 var _ client.Client = &fallbackClient{}
 
-func (f *fallbackClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object) error {
-	err := f.Client.Get(ctx, key, obj)
+func (f *fallbackClient) Get(ctx context.Context, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+	err := f.Client.Get(ctx, key, obj, opts...)
 	if apierrors.IsNotFound(err) && isFilteredType(obj) {
-		return f.reader.Get(ctx, key, obj)
+		return f.reader.Get(ctx, key, obj, opts...)
 	}
 	return err
 }
