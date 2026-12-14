@@ -217,10 +217,10 @@ build: generate fmt vet build-binary ## Build manager binary.
 
 build-binary:
 	@echo "Building the ${IMG} ${LOCAL_ARCH} binary..."
-	@GOARCH=$(LOCAL_ARCH) common/scripts/gobuild.sh build/_output/bin/$(IMG) main.go
+	@GOARCH=$(LOCAL_ARCH) common/scripts/gobuild.sh build/_output/bin/$(IMG) .
 
 build-local:
-	@GOOS=darwin common/scripts/gobuild.sh build/_output/bin/$(IMG) main.go
+	@GOOS=darwin common/scripts/gobuild.sh build/_output/bin/$(IMG) .
 ############################################################
 # images section
 ############################################################
@@ -326,7 +326,7 @@ test: manifests generate fmt vet ## Run tests.
 
 .PHONY: run
 run: manifests generate fmt vet ## Run a controller from your host.
-	go run ./main.go
+	go run .
 
 .PHONY: docker-build
 docker-build: test ## Build docker image with the manager.

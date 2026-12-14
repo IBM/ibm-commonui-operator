@@ -44,7 +44,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
-	"sigs.k8s.io/controller-runtime/pkg/source"
 
 	operatorsv1alpha1 "github.com/IBM/ibm-commonui-operator/api/v1alpha1"
 	im "github.com/IBM/ibm-commonui-operator/apis/operator/v1alpha1"
@@ -645,8 +644,8 @@ func (r *CommonWebUIReconciler) SetupWithManager(mgr ctrl.Manager) error {
 			//getting too many updates so we converted this to the predicate
 			//below
 			//Owns(&autoscalingv2.HorizontalPodAutoscaler{}).
-			Watches(&source.Kind{Type: &corev1.ConfigMap{}},
-				handler.EnqueueRequestsFromMapFunc(func(a client.Object) []ctrl.Request {
+			Watches(&corev1.ConfigMap{},
+				handler.EnqueueRequestsFromMapFunc(func(_ context.Context, a client.Object) []ctrl.Request {
 					return []ctrl.Request{
 						{NamespacedName: types.NamespacedName{
 							Name:      "NON_OWNED_OBJECT_RECONCILE",
@@ -654,8 +653,8 @@ func (r *CommonWebUIReconciler) SetupWithManager(mgr ctrl.Manager) error {
 						}},
 					}
 				}), builder.WithPredicates(clusterInfoCmPredicate())).
-			Watches(&source.Kind{Type: &autoscalingv2.HorizontalPodAutoscaler{}},
-				handler.EnqueueRequestsFromMapFunc(func(a client.Object) []ctrl.Request {
+			Watches(&autoscalingv2.HorizontalPodAutoscaler{},
+				handler.EnqueueRequestsFromMapFunc(func(_ context.Context, a client.Object) []ctrl.Request {
 					return []ctrl.Request{
 						{NamespacedName: types.NamespacedName{
 							Name:      "NON_OWNED_OBJECT_RECONCILE",
@@ -728,8 +727,8 @@ func (r *CommonWebUIReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		//getting too many updates so we converted this to the predicate
 		//below
 		//Owns(&autoscalingv2.HorizontalPodAutoscaler{}).
-		Watches(&source.Kind{Type: &corev1.ConfigMap{}},
-			handler.EnqueueRequestsFromMapFunc(func(a client.Object) []ctrl.Request {
+		Watches(&corev1.ConfigMap{},
+			handler.EnqueueRequestsFromMapFunc(func(_ context.Context, a client.Object) []ctrl.Request {
 				return []ctrl.Request{
 					{NamespacedName: types.NamespacedName{
 						Name:      "NON_OWNED_OBJECT_RECONCILE",
@@ -737,8 +736,8 @@ func (r *CommonWebUIReconciler) SetupWithManager(mgr ctrl.Manager) error {
 					}},
 				}
 			}), builder.WithPredicates(clusterInfoCmPredicate())).
-		Watches(&source.Kind{Type: &im.Authentication{}},
-			handler.EnqueueRequestsFromMapFunc(func(a client.Object) []ctrl.Request {
+		Watches(&im.Authentication{},
+			handler.EnqueueRequestsFromMapFunc(func(_ context.Context, a client.Object) []ctrl.Request {
 				return []ctrl.Request{
 					{NamespacedName: types.NamespacedName{
 						Name:      "NON_OWNED_OBJECT_RECONCILE",
@@ -746,8 +745,8 @@ func (r *CommonWebUIReconciler) SetupWithManager(mgr ctrl.Manager) error {
 					}},
 				}
 			})).
-		Watches(&source.Kind{Type: &autoscalingv2.HorizontalPodAutoscaler{}},
-			handler.EnqueueRequestsFromMapFunc(func(a client.Object) []ctrl.Request {
+		Watches(&autoscalingv2.HorizontalPodAutoscaler{},
+			handler.EnqueueRequestsFromMapFunc(func(_ context.Context, a client.Object) []ctrl.Request {
 				return []ctrl.Request{
 					{NamespacedName: types.NamespacedName{
 						Name:      "NON_OWNED_OBJECT_RECONCILE",

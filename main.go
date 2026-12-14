@@ -35,6 +35,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/labels"
 	runtimescheme "k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -43,16 +44,17 @@ import (
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/manager"
+	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	certmgr "github.com/ibm/ibm-cert-manager-operator/apis/cert-manager/v1"
 	cmmeta "github.com/ibm/ibm-cert-manager-operator/apis/meta.cert-manager/v1"
 	routesv1 "github.com/openshift/api/route/v1"
 
-	"github.com/IBM/controller-filtered-cache/filteredcache"
 	operatorsv1alpha1 "github.com/IBM/ibm-commonui-operator/api/v1alpha1"
 	im "github.com/IBM/ibm-commonui-operator/apis/operator/v1alpha1"
 	commonwebuicontrollers "github.com/IBM/ibm-commonui-operator/controllers/commonwebui"
@@ -100,33 +102,33 @@ func init() {
 	//+kubebuilder:scaffold:scheme
 }
 
-func getFilteredCache(namespaces []string) cache.NewCacheFunc {
+// getFilteredCache builds cache options that watch the given namespaces and restrict what is cached
+// for Deployments, Services and Secrets. Objects outside those filters are not in the cache; reads of
+// them go through fallbackClient.
+func getFilteredCache(namespaces []string) cache.Options {
 	commonLabels := map[string]string{
 		"app.kubernetes.io/instance":   "ibm-commonui-operator",
 		"app.kubernetes.io/managed-by": "ibm-commonui-operator",
 	}
 
-	commonSelector := labels.SelectorFromSet(commonLabels).String()
+	commonSelector := labels.SelectorFromSet(commonLabels)
 
-	//We are kind of stuck here - there isn't an enhanced multinamespace cache, but we need
-	//to watch multiple configmaps with different selectors (see below comments).  So for now
-	//we will not limit the cache of configmaps
-	//corev1.SchemeGroupVersion.WithKind("ConfigMap"): {
-	//	LabelSelector: commonSelector,
-	//},
-	gvkLabelsMap := map[schema.GroupVersionKind]filteredcache.Selector{
-		appsv1.SchemeGroupVersion.WithKind("Deployment"): {
-			LabelSelector: commonSelector,
-		},
-		corev1.SchemeGroupVersion.WithKind("Service"): {
-			LabelSelector: commonSelector,
-		},
-		corev1.SchemeGroupVersion.WithKind("Secret"): {
-			FieldSelector: "metadata.name==" + res.UICertSecretName,
-		},
+	//We are kind of stuck here - we need to watch multiple configmaps with different selectors
+	//(see below comments).  So for now we will not limit the cache of configmaps
+	//&corev1.ConfigMap{}: {Label: commonSelector},
+	defaultNamespaces := make(map[string]cache.Config, len(namespaces))
+	for _, ns := range namespaces {
+		defaultNamespaces[ns] = cache.Config{}
 	}
 
-	return filteredcache.MultiNamespacedFilteredCacheBuilder(gvkLabelsMap, namespaces)
+	return cache.Options{
+		DefaultNamespaces: defaultNamespaces,
+		ByObject: map[client.Object]cache.ByObject{
+			&appsv1.Deployment{}: {Label: commonSelector},
+			&corev1.Service{}:    {Label: commonSelector},
+			&corev1.Secret{}:     {Field: fields.OneTermEqualSelector("metadata.name", res.UICertSecretName)},
+		},
+	}
 }
 
 func main() {
@@ -157,31 +159,20 @@ func main() {
 			"the manager will watch and manage resources in all namespaces")
 	}
 
-	var ctrlOpt ctrl.Options
-	if strings.Contains(watchNamespace, ",") {
-		// Create MultiNamespacedCache with watched namespaces if the watch namespace string contains comma
-		newCache := getFilteredCache(strings.Split(watchNamespace, ","))
-
-		ctrlOpt = ctrl.Options{
-			Scheme:                 scheme,
-			MetricsBindAddress:     metricsAddr,
-			Port:                   9443,
-			HealthProbeBindAddress: probeAddr,
-			LeaderElection:         enableLeaderElection,
-			LeaderElectionID:       "cf857902.ibm.com",
-			NewCache:               newCache,
-		}
-	} else {
-		// Create manager option for watching all namespaces.
-		ctrlOpt = ctrl.Options{
-			Scheme:                 scheme,
-			MetricsBindAddress:     metricsAddr,
-			Port:                   9443,
-			HealthProbeBindAddress: probeAddr,
-			LeaderElection:         enableLeaderElection,
-			LeaderElectionID:       "cf857902.ibm.com",
-			Namespace:              watchNamespace, // namespaced-scope when the value is not empty
-		}
+	ctrlOpt := ctrl.Options{
+		Scheme:                 scheme,
+		Metrics:                metricsserver.Options{BindAddress: metricsAddr},
+		HealthProbeBindAddress: probeAddr,
+		LeaderElection:         enableLeaderElection,
+		LeaderElectionID:       "cf857902.ibm.com",
+	}
+	filteredCacheEnabled := strings.Contains(watchNamespace, ",")
+	if filteredCacheEnabled {
+		// Watch the listed namespaces with a filtered cache if the watch namespace string contains comma
+		ctrlOpt.Cache = getFilteredCache(strings.Split(watchNamespace, ","))
+	} else if watchNamespace != "" {
+		// Namespaced-scope when the value is not empty
+		ctrlOpt.Cache = cache.Options{DefaultNamespaces: map[string]cache.Config{watchNamespace: {}}}
 	}
 
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrlOpt)
@@ -234,8 +225,15 @@ func main() {
 		os.Exit(1)
 	}
 
+	// When the cache is filtered, a cache miss on a filtered type does not mean the object is absent,
+	// so reads fall back to the API server (see fallbackClient).
+	var reconcilerClient client.Client = mgr.GetClient()
+	if filteredCacheEnabled {
+		reconcilerClient = &fallbackClient{Client: reconcilerClient, reader: mgr.GetAPIReader()}
+	}
+
 	if err = (&commonwebuicontrollers.CommonWebUIReconciler{
-		Client:   mgr.GetClient(),
+		Client:   reconcilerClient,
 		Scheme:   mgr.GetScheme(),
 		IsCncf:   isCncf,
 		Recorder: mgr.GetEventRecorderFor("ibm-commonui-operator"),
