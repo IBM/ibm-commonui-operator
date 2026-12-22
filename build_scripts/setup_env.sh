@@ -1,11 +1,11 @@
 # Set up Needed Variables
 # NOTE - VARIABLES ONLY NEEDED FOR PRs ARE IN THE .pipeline-config-pr.yaml file
 export ARTIFACTORY_USERNAME="$(get_env ARTIFACTORY_USERNAME)"
-export ARTIFACTORY_TOKEN="$(get_env ARTIFACTORY_TOKEN)"
+export ARTIFACTORY_TOKEN="$(get_secret ARTIFACTORY_TOKEN)"
 export DOCKER_REGISTRY="$(get_env DOCKER_REGISTRY)"
 export DOCKER_USER="$(get_env DOCKER_USER)"
-export DOCKER_PASS="$(get_env DOCKER_PASS)"
-export GITHUB_TOKEN="$(get_env GITHUB_TOKEN)"
+export DOCKER_PASS="$(get_secret DOCKER_PASS)"
+export GITHUB_TOKEN="$(get_secret GITHUB_TOKEN)"
 export GITHUB_USER="$(get_env GITHUB_USER)"
 # Build Image Details
 export IMAGE_NAME="ibm-commonui-operator"
